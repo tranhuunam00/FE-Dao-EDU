@@ -8,13 +8,15 @@ import * as XLSX from 'xlsx-js-style';
  * @param headers List of column header names to display.
  * @param keys Keys corresponding to properties in the data objects.
  * @param sheetName Name of the sheet inside the workbook.
+ * @param options.numberFormats Excel number format per key, e.g. { quantity: '0.00' }.
  */
 export const exportToExcel = (
   data: any[],
   filename: string,
   headers: string[],
   keys: string[],
-  sheetName = 'Sheet1'
+  sheetName = 'Sheet1',
+  options: { numberFormats?: Record<string, string> } = {}
 ) => {
   const sheetData = [
     headers,
@@ -46,6 +48,16 @@ export const exportToExcel = (
       };
     }
   }
+
+  // Number formats for numeric cells (header row excluded)
+  Object.entries(options.numberFormats ?? {}).forEach(([key, format]) => {
+    const C = keys.indexOf(key);
+    if (C < 0) return;
+    for (let R = 1; R <= range.e.r; ++R) {
+      const cell = ws[XLSX.utils.encode_cell({ r: R, c: C })];
+      if (cell && cell.t === 'n') cell.z = format;
+    }
+  });
 
   // Auto-fit column widths (cap between 10 and 50)
   const maxLengths = headers.map((header, idx) => {

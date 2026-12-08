@@ -17,33 +17,49 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({ data, loading }) =
   if (data === null) return <Text style={{ color: 'var(--text-muted)' }}>Bấm "Xem báo cáo" để hiển thị dữ liệu.</Text>;
   if (data.length === 0) return <Text style={{ color: 'var(--text-muted)' }}>Không tìm thấy dữ liệu báo cáo phù hợp với bộ lọc.</Text>;
 
+  // File xuất theo đúng mẫu import của kế toán: mỗi dòng là 1 sản phẩm (lớp) của 1 hóa đơn.
+  // Sale Order ID và Receipt ID dùng chung mã YYMM + 6 số thứ tự (vd 2610000001).
   const headers = [
-    'ID', 'Trạng thái', 'Học sinh', 'Mã Sale Order', 'Mã Receipt',
-    'Ngày đóng', 'Phương thức', 'Hạn đóng', 'Chia đợt',
-    'Trạng thái Sale Order', 'Ngày nộp', 'Mã HS',
-    'Sản phẩm (Lớp)', 'Tổng phải đóng', 'Thành tiền (item)',
-    'Đơn giá', 'Ngày tạo', 'Đã đóng', 'Số buổi',
-    'Nội dung chuyển khoản', 'Trạng thái thanh toán',
+    'ID', 'Status của phiếu thu lần đó', 'Full name', 'Sale Order ID', 'Receipt ID',
+    'Receipt Date', 'Student ID', 'Name product item', 'Receipt Amount', 'Net Amount',
+    'Net Price', 'Date Created', 'Paid Amount', 'Quantity', 'Service Duration Value',
   ];
-  
   const fields = [
-    'billId', 'billStatus', 'fullName', 'saleOrderId', 'receiptCode',
-    'receiptDate', 'paymentMethod', 'dueDate', 'splitPayments',
-    'saleOrderStatus', 'submitDate', 'studentCode',
-    'productItemName', 'receiptAmount', 'netAmount',
-    'netPrice', 'dateCreated', 'paidAmount', 'quantity',
-    'transferContent', 'paymentRequestStatus',
+    'billId', 'billStatus', 'fullName', 'saleOrderId', 'receiptId',
+    'receiptDate', 'studentCode', 'productItemName', 'receiptAmount', 'netAmount',
+    'netPrice', 'dateCreated', 'paidAmount', 'quantity', 'serviceDurationValue',
   ];
+  const toNumber = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+  const formatDate = (v: unknown, pattern: string) => (v ? dayjs(v as string).format(pattern) : null);
+  // Buổi vắng được tính 0 đ thành dòng riêng; file kế toán chỉ cần các dòng có tiền.
+  const isZeroAmountLine = (r: any) => !!r.productItemName && Number(r.netAmount || 0) === 0;
+  const exportRows = () => data.filter((r) => !isZeroAmountLine(r)).map((r) => ({
+    billId: r.billId,
+    billStatus: r.billStatus,
+    fullName: r.fullName,
+    saleOrderId: r.saleOrderId,
+    receiptId: r.receiptId ?? r.saleOrderId,
+    receiptDate: formatDate(r.saleReceiptDate, 'DD/MM/YYYY'),
+    studentCode: r.studentCode,
+    productItemName: r.productItemName,
+    receiptAmount: toNumber(r.receiptAmount),
+    netAmount: toNumber(r.netAmount),
+    netPrice: toNumber(r.netPrice),
+    dateCreated: formatDate(r.dateCreated, 'DD/MM/YYYY HH:mm'),
+    paidAmount: toNumber(r.paidAmount),
+    quantity: r.productItemName ? 1 : null,
+    serviceDurationValue: toNumber(r.serviceDurationValue ?? r.quantity),
+  }));
 
   return (
     <Card className="glass-panel" title="Báo cáo SALE ORDER (Hóa đơn học phí)" style={cardStyle}
-      extra={<Button icon={<DownloadOutlined />} size="small" onClick={() => exportToExcel(data, 'bc-sale-order.xlsx', headers, fields, 'Sale Orders')} style={{ background: 'rgba(16,185,129,0.15)', border: '1px solid rgba(16,185,129,0.3)', color: '#10b981' }}>Xuất Excel</Button>}
+      extra={<Button icon={<DownloadOutlined />} size="small" onClick={() => exportToExcel(exportRows(), 'bc-sale-order.xlsx', headers, fields, 'Sale Orders', { numberFormats: { quantity: '0.00', serviceDurationValue: '0.00' } })} style={{ background: 'rgba(16,185,129,0.15)', border: '1px solid rgba(16,185,129,0.3)', color: '#10b981' }}>Xuất Excel</Button>}
     >
       <Table
         dataSource={data} rowKey={(r, i) => `${r.billId}-${i}`} pagination={{ pageSize: 15 }} size="small"
         scroll={{ x: 2200 }}
         columns={[
-          { title: 'Receipt ID', dataIndex: 'receiptCode', key: 'receiptCode', width: 140, render: (v) => v || <Text type="secondary">—</Text> },
+          { title: 'Sale Order / Receipt ID', dataIndex: 'saleOrderId', key: 'saleOrderId', width: 160, render: (v) => v || <Text type="secondary">—</Text> },
           { title: 'Tháng', dataIndex: 'month', key: 'month', width: 90, align: 'center' },
           { title: 'Mã HS', dataIndex: 'studentCode', key: 'studentCode', width: 100 },
           { title: 'Học sinh', dataIndex: 'fullName', key: 'fullName', width: 180 },
