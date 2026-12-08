@@ -33,6 +33,8 @@ export const StudentTuition: React.FC = () => {
   const [selectedBill, setSelectedBill] = useState<any>(null);
   const [qrVisible, setQrVisible] = useState(false);
   const [confirmingTransfer, setConfirmingTransfer] = useState(false);
+  const [transferContent, setTransferContent] = useState<string | null>(null);
+  const [loadingTransfer, setLoadingTransfer] = useState(false);
   const [activeTab, setActiveTab] = useState<'unpaid' | 'paid'>('unpaid');
 
   useEffect(() => {
@@ -62,9 +64,20 @@ export const StudentTuition: React.FC = () => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
   };
 
-  const showPaymentQr = (bill: any) => {
+  const showPaymentQr = async (bill: any) => {
     setSelectedBill(bill);
+    setTransferContent(bill.paymentRequest?.transferContent?.startsWith('EDUCARE') ? bill.paymentRequest.transferContent : null);
     setQrVisible(true);
+    // Nội dung chuyển khoản do hệ thống sinh và lưu cố định cho từng hóa đơn (QR tĩnh không mang nội dung).
+    setLoadingTransfer(true);
+    try {
+      const { data } = await api.post(`/tuition-payment-requests/bills/${bill.id}/transfer-info`, {});
+      setTransferContent(data?.transferContent || null);
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Không lấy được nội dung chuyển khoản, vui lòng thử lại.');
+    } finally {
+      setLoadingTransfer(false);
+    }
   };
 
   const confirmTransfer = async () => {
@@ -73,8 +86,9 @@ export const StudentTuition: React.FC = () => {
     try {
       await api.post(`/tuition-payment-requests/bills/${selectedBill.id}/confirm-transfer`);
       message.success('Đã ghi nhận thông báo nộp học phí! Ban quản lý / Kế toán sẽ kiểm tra sao kê và xác nhận biên lai.');
-    } catch {
-      message.success('Đã ghi nhận thông báo nộp học phí! Ban quản lý / Kế toán sẽ kiểm tra sao kê và xác nhận biên lai.');
+    } catch (err: any) {
+      // Trước đây lỗi cũng báo "thành công" khiến phụ huynh tưởng đã gửi.
+      message.error(err.response?.data?.message || 'Chưa gửi được xác nhận chuyển khoản, vui lòng thử lại.');
     } finally {
       setConfirmingTransfer(false);
       setQrVisible(false);
@@ -432,11 +446,20 @@ export const StudentTuition: React.FC = () => {
                       {formatCurrency(Number(selectedBill.totalAmount))}
                     </Text>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text type="secondary">Nội dung CK:</Text>
-                    <Text strong copyable={{ text: `HP ${selectedBill.id.slice(0, 8).toUpperCase()}` }} style={{ color: '#6366f1', fontWeight: 700 }}>
-                      {`HP ${selectedBill.id.slice(0, 8).toUpperCase()}`}
-                    </Text>
+                  <div>
+                    <Text type="secondary">Nội dung chuyển khoản:</Text>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                      {transferContent ? (
+                        <Text strong copyable={{ text: transferContent, tooltips: ['Sao chép', 'Đã sao chép'] }} style={{ color: '#6366f1', fontWeight: 700, wordBreak: 'break-word' }} data-testid="transfer-content">
+                          {transferContent}
+                        </Text>
+                      ) : (
+                        <Text type="secondary">{loadingTransfer ? 'Đang tạo nội dung chuyển khoản...' : 'Chưa có nội dung chuyển khoản'}</Text>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                      Vui lòng sao chép và dán đúng nội dung này khi chuyển khoản để trung tâm đối soát.
+                    </div>
                   </div>
                 </div>
 

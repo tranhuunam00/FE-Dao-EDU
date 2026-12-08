@@ -196,6 +196,13 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ isActive }) => {
     if (order) {
       setCurrentOrder(order);
       const content = `HP ${order.code || ''} ${order.name || ''}`.trim();
+      // Lấy nội dung chuyển khoản tự sinh (giống nội dung phụ huynh thấy) để đối soát sao kê.
+      if (order.id && order.status !== 'Paid') {
+        api
+          .post(`/tuition-payment-requests/bills/${order.id}/transfer-info`, {})
+          .then(({ data }) => setQrRequest((prev: any) => ({ ...(prev || {}), ...data })))
+          .catch(() => undefined);
+      }
       setQrRequest(order.paymentRequest || {
         qrUrl: '/qr_daogroup.png',
         bankCode: '970407',
