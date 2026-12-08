@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Card, Row, Col, Button, Table, Typography, Space, Tag, Spin, App, Modal, Popconfirm, Select, DatePicker, Form, Input } from 'antd';
 import { LockOutlined, UnlockOutlined, CheckCircleOutlined, DeleteOutlined, CloseCircleOutlined, ArrowLeftOutlined, DownloadOutlined, QrcodeOutlined, PrinterOutlined, CopyOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -80,6 +81,25 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ isActive }) => {
       setPeriodDetailLoading(false);
     }
   };
+
+  // Deep link từ thông báo "Phụ huynh báo đã nộp học phí":
+  // /admin/accounting?tab=periods&periodId=...&paymentFilter=claimed&search=...
+  const [searchParams] = useSearchParams();
+  const deepLinkKey = searchParams.toString();
+  useEffect(() => {
+    const periodId = searchParams.get('periodId');
+    if (!periodId) return;
+    const filter = searchParams.get('paymentFilter');
+    setOrdersFilter('All');
+    setPaymentMethodFilter(filter && ['claimed', 'bank_transfer', 'cash'].includes(filter) ? filter : 'All');
+    setStudentSearch(searchParams.get('search') || '');
+    if (periodId === selectedPeriodId) {
+      if (isActive) loadPeriodDetail(periodId);
+    } else {
+      setSelectedPeriodId(periodId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkKey]);
 
   useEffect(() => {
     if (isActive) {

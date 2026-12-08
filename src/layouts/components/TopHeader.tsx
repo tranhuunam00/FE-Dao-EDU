@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Menu, X } from 'lucide-react';
 import { Badge, Button, Dropdown, Empty } from 'antd';
@@ -20,6 +20,7 @@ export const NotificationBell: React.FC<{
 }> = ({ notifications, unreadCount, onLoadNotifications }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [open, setOpen] = useState(false);
 
   const notificationsPath = user
     ? `/${user.role.toLowerCase()}/notifications`
@@ -28,6 +29,8 @@ export const NotificationBell: React.FC<{
   return (
     <Dropdown
       trigger={['click']}
+      open={open}
+      onOpenChange={setOpen}
       dropdownRender={() => (
         <div style={{
           width: 'min(360px, calc(100vw - 32px))',
@@ -65,14 +68,15 @@ export const NotificationBell: React.FC<{
               <div
                 key={n.id}
                 onClick={async () => {
-                  try {
-                    if (!n.isRead) {
+                  setOpen(false);
+                  if (n.linkPath) navigate(n.linkPath);
+                  if (!n.readAt) {
+                    try {
                       await api.patch(`/notifications/${n.id}/read`);
                       onLoadNotifications();
+                    } catch (e) {
+                      console.error('Failed to mark notification read', e);
                     }
-                    if (n.linkPath) navigate(n.linkPath);
-                  } catch (e) {
-                    console.error('Failed to mark notification read', e);
                   }
                 }}
                 style={{
@@ -80,11 +84,11 @@ export const NotificationBell: React.FC<{
                   marginBottom: 6,
                   borderRadius: 6,
                   cursor: 'pointer',
-                  background: n.isRead ? 'transparent' : 'var(--bg-primary)',
-                  borderLeft: n.isRead ? '3px solid transparent' : '3px solid var(--primary)',
+                  background: n.readAt ? 'transparent' : 'var(--bg-primary)',
+                  borderLeft: n.readAt ? '3px solid transparent' : '3px solid var(--primary)',
                 }}
               >
-                <div style={{ fontWeight: n.isRead ? 'normal' : 'bold', fontSize: 13, color: 'var(--text-primary)' }}>
+                <div style={{ fontWeight: n.readAt ? 'normal' : 'bold', fontSize: 13, color: 'var(--text-primary)' }}>
                   {n.title}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -95,7 +99,7 @@ export const NotificationBell: React.FC<{
           )}
 
           <div style={{ textAlign: 'center', marginTop: 10, borderTop: '1px solid var(--card-border)', paddingTop: 8 }}>
-            <Button type="link" size="small" onClick={() => navigate(notificationsPath)}>
+            <Button type="link" size="small" onClick={() => { setOpen(false); navigate(notificationsPath); }}>
               Xem tất cả thông báo
             </Button>
           </div>
