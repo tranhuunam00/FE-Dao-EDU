@@ -206,6 +206,7 @@ export default function TimekeepingLogs() {
   const handleOpenDeviceModal = (device?: TimekeepingDevice) => {
     if (device) {
       setEditingDevice(device);
+      deviceForm.resetFields(); // không giữ lại mật khẩu đã gõ ở lần mở trước
       deviceForm.setFieldsValue(device);
     } else {
       setEditingDevice(null);
@@ -779,9 +780,13 @@ export default function TimekeepingLogs() {
               <Form.Item
                 name="password"
                 label="Mật khẩu thiết bị"
-                rules={[{ required: true, message: 'Nhập mật khẩu' }]}
+                rules={[{ required: !editingDevice, message: 'Nhập mật khẩu' }]}
+                extra={editingDevice ? 'Để trống nếu giữ nguyên mật khẩu hiện tại.' : undefined}
               >
-                <Input.Password placeholder="Nhập mật khẩu máy chấm công" />
+                <Input.Password
+                  placeholder={editingDevice ? '•••••••• (không đổi)' : 'Nhập mật khẩu máy chấm công'}
+                  autoComplete="new-password"
+                />
               </Form.Item>
             </Col>
           </Row>

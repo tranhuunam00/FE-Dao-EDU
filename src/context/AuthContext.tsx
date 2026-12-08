@@ -76,6 +76,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    // Thu hồi refresh token ở server (best-effort, không chặn việc đăng xuất ở client).
+    // Lấy token TRƯỚC khi xóa: interceptor của axios chạy bất đồng bộ, lúc đó localStorage đã trống.
+    const currentToken = localStorage.getItem('token');
+    if (currentToken) {
+      api
+        // Gửi {} chứ không phải null: body "null" bị body-parser (strict JSON) trả 400.
+        .post('/auth/logout', {}, { headers: { Authorization: `Bearer ${currentToken}` } })
+        .catch(() => undefined);
+    }
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
     setToken(null);

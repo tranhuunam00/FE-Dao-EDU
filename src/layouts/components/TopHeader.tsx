@@ -46,7 +46,7 @@ export const NotificationBell: React.FC<{
                 type="link"
                 onClick={async () => {
                   try {
-                    await api.put('/notifications/read-all');
+                    await api.patch('/notifications/read-all');
                     onLoadNotifications();
                   } catch (e) {
                     console.error('Failed to mark all read', e);
@@ -67,7 +67,7 @@ export const NotificationBell: React.FC<{
                 onClick={async () => {
                   try {
                     if (!n.isRead) {
-                      await api.put(`/notifications/${n.id}/read`);
+                      await api.patch(`/notifications/${n.id}/read`);
                       onLoadNotifications();
                     }
                     if (n.linkPath) navigate(n.linkPath);

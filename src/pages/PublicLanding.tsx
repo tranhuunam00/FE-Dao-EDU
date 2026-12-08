@@ -99,7 +99,7 @@ export default function PublicLanding() {
   const submitContact = async (values: { fullName: string; phone: string; type: string }) => {
     setSubmittingContact(true);
     try {
-      await api.post('/public/contact-requests', {
+      await api.post('/contact-requests', {
         fullName: values.fullName.trim(),
         phone: values.phone.trim(),
         type: values.type,
