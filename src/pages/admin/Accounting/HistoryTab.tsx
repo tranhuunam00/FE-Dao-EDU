@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Card, Row, Col, Button, Table, Typography, Space, Tag, Spin, App, Modal, Popconfirm, Select, DatePicker, Form, Input } from 'antd';
-import { LockOutlined, UnlockOutlined, CheckCircleOutlined, DeleteOutlined, CloseCircleOutlined, ArrowLeftOutlined, DownloadOutlined, QrcodeOutlined, PrinterOutlined, CopyOutlined, ClockCircleOutlined } from '@ant-design/icons';
+import { Card, Row, Col, Button, Table, Typography, Space, Tag, Spin, App, Modal, Popconfirm, Select, DatePicker, Form, Input, Checkbox, Tooltip, Alert } from 'antd';
+import { LockOutlined, UnlockOutlined, CheckCircleOutlined, DeleteOutlined, CloseCircleOutlined, ArrowLeftOutlined, DownloadOutlined, QrcodeOutlined, PrinterOutlined, CopyOutlined, ClockCircleOutlined, DollarOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import api from '../../../services/api';
 
@@ -56,6 +56,131 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ isActive }) => {
   const [periodsTypeFilter, setPeriodsTypeFilter] = useState<'All' | 'tuition' | 'salary'>('All');
   const [studentSearch, setStudentSearch] = useState('');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<string>('All');
+
+  // Thu hàng loạt (tick chọn nhiều học sinh)
+  // Lựa chọn gắn với "phạm vi" (đợt + bộ lọc): đổi đợt/bộ lọc/tìm kiếm là tự bỏ tick,
+  // để không bao giờ thu nhầm một đơn đang bị ẩn khỏi bảng.
+  const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({ scope: '', ids: [] });
+  const [bulkVisible, setBulkVisible] = useState(false);
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkForm] = Form.useForm();
+
+  // Danh sách đơn đang hiển thị theo bộ lọc hiện tại (dùng cho bảng + "chọn tất cả").
+  const filteredOrders: any[] = useMemo(() => {
+    if (!periodDetail?.orders) return [];
+    const query = studentSearch.toLowerCase().trim();
+    return periodDetail.orders.filter((o: any) => {
+      // 1. Status Filter
+      if (ordersFilter === 'Paid' && o.status !== 'Paid') return false;
+      if (ordersFilter === 'Unpaid' && o.status !== 'Unpaid') return false;
+
+      // 2. Method/QR Filter
+      if (paymentMethodFilter !== 'All') {
+        if (paymentMethodFilter === 'cash') {
+          if (o.status !== 'Paid' || o.paymentMethod !== 'cash') return false;
+        } else if (paymentMethodFilter === 'bank_transfer') {
+          if (o.status !== 'Paid' || o.paymentMethod !== 'bank_transfer') return false;
+        } else if (paymentMethodFilter === 'claimed') {
+          if (o.status === 'Paid' || !o.paymentRequest?.claimedAt) return false;
+        }
+      }
+
+      // 3. Search query
+      if (!query) return true;
+      return (o.code || '').toLowerCase().includes(query) || (o.name || '').toLowerCase().includes(query);
+    });
+  }, [periodDetail, ordersFilter, paymentMethodFilter, studentSearch]);
+
+  // Chỉ đơn học phí chưa thu, trong đợt đang mở mới được tick.
+  const canBulkCollect = periodDetail?.period?.type === 'tuition' && periodDetail?.period?.status === 'Active';
+  const isOrderSelectable = (o: any) => canBulkCollect && o.status === 'Unpaid';
+  const selectableOrders: any[] = useMemo(
+    () => filteredOrders.filter((o: any) => isOrderSelectable(o)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filteredOrders, canBulkCollect],
+  );
+  const selectionScope = `${selectedPeriodId}|${ordersFilter}|${paymentMethodFilter}|${studentSearch.trim().toLowerCase()}`;
+  const setSelectedOrderIds = (ids: string[]) => setSelection({ scope: selectionScope, ids });
+  // Chỉ giữ những đơn vẫn đang hiển thị và vẫn chưa thu (sau khi tải lại dữ liệu).
+  const selectedOrders: any[] = useMemo(() => {
+    if (selection.scope !== selectionScope) return [];
+    const ids = new Set(selection.ids);
+    return selectableOrders.filter((o: any) => ids.has(o.id));
+  }, [selectableOrders, selection, selectionScope]);
+  const selectedOrderIds: string[] = selectedOrders.map((o: any) => o.id);
+  const selectedTotal = selectedOrders.reduce((sum: number, o: any) => sum + Number(o.totalAmount || 0), 0);
+
+  const bulkMethodFor = (order: any, mode: string) => {
+    if (mode === 'cash' || mode === 'bank_transfer') return mode;
+    // Tự động: PH đã báo nộp chuyển khoản -> chuyển khoản, còn lại -> tiền mặt (giống nút "Xác nhận đủ").
+    return order.paymentRequest?.claimedAt ? 'bank_transfer' : 'cash';
+  };
+
+  const openBulkCollect = () => {
+    if (selectedOrders.length === 0) return;
+    bulkForm.setFieldsValue({ method: 'auto', paymentDate: dayjs(), note: '' });
+    setBulkVisible(true);
+  };
+
+  const submitBulkCollect = async () => {
+    if (bulkSubmitting) return;
+    let values: any;
+    try {
+      values = await bulkForm.validateFields();
+    } catch {
+      return;
+    }
+    const orders = selectedOrders;
+    if (orders.length === 0) {
+      setBulkVisible(false);
+      return;
+    }
+    const userNote = (values.note || '').trim();
+    const items = orders.map((o: any) => {
+      const paymentMethod = bulkMethodFor(o, values.method);
+      const defaultNote = paymentMethod === 'bank_transfer' && o.paymentRequest?.claimedAt
+        ? 'Xác nhận chuyển khoản Techcombank (PH đã báo nộp) - thu hàng loạt'
+        : 'Thanh toán đủ - thu hàng loạt';
+      return { orderId: o.id, paymentMethod, note: userNote || defaultNote };
+    });
+    const paymentDate = values.paymentDate && !dayjs(values.paymentDate).isSame(dayjs(), 'day')
+      ? dayjs(values.paymentDate).startOf('day').add(12, 'hour').toISOString()
+      : dayjs().toISOString();
+    setBulkSubmitting(true);
+    try {
+      const { data } = await api.post(`/payment-periods/${periodDetail.period.id}/orders/bulk-confirm`, { items, paymentDate });
+      const succeeded: string[] = data?.succeeded || [];
+      const failed: { orderId: string; message: string }[] = data?.failed || [];
+      setBulkVisible(false);
+      setSelectedOrderIds([]);
+      if (succeeded.length > 0) {
+        message.success(`Đã xác nhận thu ${succeeded.length} học sinh`);
+      }
+      if (failed.length > 0) {
+        const byId = new Map(orders.map((o: any) => [o.id, o]));
+        Modal.warning({
+          title: `${failed.length} đơn chưa được xác nhận`,
+          content: (
+            <div style={{ maxHeight: 300, overflowY: 'auto' }}>
+              {failed.map((f) => {
+                const o: any = byId.get(f.orderId);
+                return (
+                  <div key={f.orderId || Math.random()} style={{ padding: '4px 0' }}>
+                    <b>{o ? `${o.code} - ${o.name}` : f.orderId}</b>: {f.message}
+                  </div>
+                );
+              })}
+            </div>
+          ),
+        });
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Lỗi khi thu hàng loạt');
+    } finally {
+      setBulkSubmitting(false);
+      loadPeriodDetail(periodDetail.period.id);
+    }
+  };
 
   const loadPeriods = async () => {
     setPeriodsLoading(true);
@@ -640,28 +765,49 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ isActive }) => {
                 </Space>
               }
             >
+              {canBulkCollect && selectedOrders.length > 0 && (
+                <div
+                  data-testid="bulk-collect-bar"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 14px', marginBottom: 12, borderRadius: 8, background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.35)' }}
+                >
+                  <Text style={{ color: 'var(--text-primary)' }}>
+                    Đã chọn <b>{selectedOrders.length}</b> học sinh · Tổng <b style={{ color: '#10b981' }}>{selectedTotal.toLocaleString('vi-VN')} ₫</b>
+                  </Text>
+                  <Space>
+                    <Button onClick={() => setSelectedOrderIds([])}>Bỏ chọn</Button>
+                    <Button
+                      type="primary"
+                      icon={<DollarOutlined />}
+                      onClick={openBulkCollect}
+                      style={{ background: 'linear-gradient(135deg, #10b981, #059669)', border: 'none' }}
+                    >
+                      Thu hàng loạt ({selectedOrders.length})
+                    </Button>
+                  </Space>
+                </div>
+              )}
               <Table
-                dataSource={periodDetail.orders.filter((o: any) => {
-                  // 1. Status Filter
-                  if (ordersFilter === 'Paid' && o.status !== 'Paid') return false;
-                  if (ordersFilter === 'Unpaid' && o.status !== 'Unpaid') return false;
-
-                  // 2. Method/QR Filter
-                  if (paymentMethodFilter !== 'All') {
-                    if (paymentMethodFilter === 'cash') {
-                      if (o.status !== 'Paid' || o.paymentMethod !== 'cash') return false;
-                    } else if (paymentMethodFilter === 'bank_transfer') {
-                      if (o.status !== 'Paid' || o.paymentMethod !== 'bank_transfer') return false;
-                    } else if (paymentMethodFilter === 'claimed') {
-                      if (o.status === 'Paid' || !o.paymentRequest?.claimedAt) return false;
-                    }
-                  }
-
-                  // 3. Search query
-                  const query = studentSearch.toLowerCase().trim();
-                  if (!query) return true;
-                  return (o.code || '').toLowerCase().includes(query) || (o.name || '').toLowerCase().includes(query);
-                })}
+                className="bulk-collect-table"
+                dataSource={filteredOrders}
+                rowSelection={canBulkCollect ? {
+                  selectedRowKeys: selectedOrderIds,
+                  preserveSelectedRowKeys: true,
+                  onChange: (keys) => setSelectedOrderIds(keys as string[]),
+                  getCheckboxProps: (r: any) => ({ disabled: !isOrderSelectable(r) }),
+                  columnWidth: 48,
+                  fixed: true,
+                  columnTitle: (
+                    <Tooltip title={`Chọn tất cả ${selectableOrders.length} học sinh chưa thu (theo bộ lọc, mọi trang)`}>
+                      <Checkbox
+                        aria-label="Chọn tất cả học sinh chưa thu"
+                        disabled={selectableOrders.length === 0}
+                        checked={selectableOrders.length > 0 && selectedOrders.length === selectableOrders.length}
+                        indeterminate={selectedOrders.length > 0 && selectedOrders.length < selectableOrders.length}
+                        onChange={(e) => setSelectedOrderIds(e.target.checked ? selectableOrders.map((o: any) => o.id) : [])}
+                      />
+                    </Tooltip>
+                  ),
+                } : undefined}
                 rowKey="id"
                 pagination={{ pageSize: 15 }}
                 size="small"
@@ -883,6 +1029,69 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ isActive }) => {
                 ]}
               />
             </Card>
+
+            <Modal
+              title={<span style={{ color: 'var(--text-primary)', fontFamily: 'Outfit', fontSize: 17 }}>Xác nhận thu hàng loạt</span>}
+              open={bulkVisible}
+              onOk={submitBulkCollect}
+              onCancel={() => { if (!bulkSubmitting) setBulkVisible(false); }}
+              okText={`Xác nhận thu ${selectedOrders.length} học sinh`}
+              cancelText="Hủy"
+              confirmLoading={bulkSubmitting}
+              mask={{ closable: false }}
+              width={620}
+              destroyOnHidden
+            >
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 12 }}
+                title={<span>Xác nhận đã thu <b>đủ</b> học phí của <b>{selectedOrders.length}</b> học sinh, tổng <b>{selectedTotal.toLocaleString('vi-VN')} ₫</b>. Mỗi học sinh sẽ được tạo phiếu thu riêng.</span>}
+              />
+              <Form form={bulkForm} layout="vertical">
+                <Row gutter={12}>
+                  <Col span={14}>
+                    <Form.Item name="method" label="Phương thức thanh toán" rules={[{ required: true }]}>
+                      <Select
+                        options={[
+                          { value: 'auto', label: 'Tự động (PH đã báo nộp → Chuyển khoản, còn lại → Tiền mặt)' },
+                          { value: 'cash', label: 'Tất cả: Tiền mặt' },
+                          { value: 'bank_transfer', label: 'Tất cả: Chuyển khoản' },
+                        ]}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={10}>
+                    <Form.Item name="paymentDate" label="Ngày thu" rules={[{ required: true, message: 'Chọn ngày thu' }]}>
+                      <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={(d) => d && d.isAfter(dayjs(), 'day')} allowClear={false} />
+                    </Form.Item>
+                  </Col>
+                </Row>
+                <Form.Item name="note" label="Ghi chú (không bắt buộc)">
+                  <Input placeholder="VD: Thu tiền mặt tại lớp" maxLength={255} />
+                </Form.Item>
+                <Form.Item noStyle shouldUpdate={(a, b) => a.method !== b.method}>
+                  {({ getFieldValue }) => {
+                    const mode = getFieldValue('method') || 'auto';
+                    return (
+                      <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid var(--card-border)', borderRadius: 6 }}>
+                        {selectedOrders.map((o: any) => (
+                          <div key={o.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderBottom: '1px solid var(--card-border)' }}>
+                            <span><Text style={{ color: '#818cf8', fontWeight: 600 }}>{o.code}</Text> <Text>{o.name}</Text></span>
+                            <span style={{ whiteSpace: 'nowrap' }}>
+                              <Tag color={bulkMethodFor(o, mode) === 'bank_transfer' ? 'blue' : 'green'}>
+                                {bulkMethodFor(o, mode) === 'bank_transfer' ? 'Chuyển khoản' : 'Tiền mặt'}
+                              </Tag>
+                              <Text strong>{Number(o.totalAmount || 0).toLocaleString('vi-VN')} ₫</Text>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  }}
+                </Form.Item>
+              </Form>
+            </Modal>
 
             <Modal
               title={<span style={{ color: 'var(--text-primary)', fontFamily: 'Outfit', fontSize: 17 }}>Cập nhật giao dịch</span>}

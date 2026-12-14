@@ -1421,3 +1421,17 @@ button[disabled],
 
 
 
+
+/* Thu hàng loạt: dòng được tick (nền đặc để cột cố định không bị lộ khi cuộn ngang) */
+.bulk-collect-table .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: #12362b !important;
+}
+.bulk-collect-table .ant-table-tbody > tr.ant-table-row-selected:hover > td {
+  background: #164536 !important;
+}
+:root[data-theme='light'] .bulk-collect-table .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: #ecf9f3 !important;
+}
+:root[data-theme='light'] .bulk-collect-table .ant-table-tbody > tr.ant-table-row-selected:hover > td {
+  background: #dcf3e8 !important;
+}
